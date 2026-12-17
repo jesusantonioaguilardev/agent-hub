@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Hub</title>
+<style>
+  :root{--bg:#0e1116;--panel:#161b22;--line:#262d38;--text:#e6edf3;--mute:#8b96a5;--ok:#3ddc97;--warn:#f5b84b;
+        --claude:#d98c5f;--codex:#7aa2ff;--opencode:#3ddc97;--ollama:#c792ea;--dsh:#5fd3e0;--otro:#8b96a5}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
+  h1{font-size:20px;margin:0;display:flex;align-items:center;gap:10px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--mute);display:inline-block}
+  .dot.live{background:var(--ok);box-shadow:0 0 0 0 rgba(61,220,151,.6);animation:p 2s infinite}
+  @keyframes p{70%{box-shadow:0 0 0 8px rgba(61,220,151,0)}100%{box-shadow:0 0 0 0 rgba(61,220,151,0)}}
+  @media (prefers-reduced-motion:reduce){.dot.live{animation:none}}
+  .ctl{display:flex;gap:8px}
+  select,button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:18px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card .k{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  .card .v{font-size:28px;font-weight:650;margin-top:4px;font-variant-numeric:tabular-nums}
+  .card .s{color:var(--mute);font-size:12px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:18px}
+  h2{font-size:13px;margin:0 0 12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+  .agent{display:grid;grid-template-columns:130px 1fr 230px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+  .agent:first-of-type{border-top:0}
+  .name{display:flex;align-items:center;gap:8px;font-weight:600}
+  .sw{width:10px;height:10px;border-radius:3px}
+  .bar{height:10px;background:#0b0e13;border-radius:6px;overflow:hidden;display:flex}
+  .bar i{display:block;height:100%}
+  .nums{color:var(--mute);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+  .nums b{color:var(--text);font-weight:600}
+  .na{color:var(--mute);font-size:12px}
+  .work{display:grid;gap:8px}
+  .job{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#12161d}
+  .tag{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+  .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sub{color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .empty{color:var(--mute);padding:6px 0}
+  .tablewrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;min-width:760px}
+  th{color:var(--mute);font-weight:600;text-align:left;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
+  td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
+  td.r,th.r{text-align:right}
+  .st-working{color:var(--ok)} .st-done{color:var(--mute)} .st-idle{color:var(--warn)}
+  .foot{color:var(--mute);font-size:12px;margin-top:8px}
+  @media (max-width:700px){.agent{grid-template-columns:1fr}.nums{text-align:left}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="dot" id="live"></span> Agent Hub</h1>
+    <div class="ctl">
+      <select id="range" aria-label="range">
+        <option value="1">1 h</option><option value="6">6 h</option>
+        <option value="24" selected>24 h</option><option value="168">7 d</option><option value="720">30 d</option>
+      </select>
+      <button id="lang" type="button">EN</button>
+    </div>
+  </header>
+
+  <div class="cards">
+    <div class="card"><div class="k" data-i="spent">Tokens gastados</div><div class="v" id="c-total">–</div><div class="s" data-i="spentSub">entrada nueva + salida</div></div>
+    <div class="card"><div class="k" data-i="working">Trabajando ahora</div><div class="v" id="c-work">–</div><div class="s" id="c-work-s"></div></div>
+    <div class="card"><div class="k" data-i="cached">Tokens de caché</div><div class="v" id="c-cache">–</div><div class="s" data-i="cachedSub">reutilizados, casi gratis</div></div>
+    <div class="card"><div class="k" data-i="sessions">Sesiones</div><div class="v" id="c-sess">–</div><div class="s" id="c-ollama"></div></div>
+  </div>
+
+  <section>
+    <h2 data-i="byAgent">Por agente</h2>
+    <div id="agents"></div>
+  </section>
+
+  <section>
+    <h2 data-i="nowH">En qué están trabajando</h2>
+    <div class="work" id="jobs"></div>
+  </section>
+
+  <section>
+    <h2 data-i="allH">Todas las sesiones</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th data-i="thAgent">Agente</th><th data-i="thTask">Tarea</th><th data-i="thModel">Modelo</th>
+        <th class="r" data-i="thFresh">Entrada</th><th class="r" data-i="thOut">Salida</th><th class="r" data-i="thCache">Caché</th>
+        <th data-i="thState">Estado</th><th data-i="thWhen">Última actividad</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div class="foot" data-i="foot">Se actualiza solo cada 3 segundos. Los datos se leen de los archivos de cada herramienta y no salen de tu compu.</div>
+  </section>
+</div>
+
+<script>
+const I18N={
+ es:{spent:"Tokens gastados",spentSub:"entrada nueva + salida",working:"Trabajando ahora",cached:"Tokens de caché",cachedSub:"reutilizados, casi gratis",
+  sessions:"Sesiones",byAgent:"Por agente",nowH:"En qué están trabajando",allH:"Todas las sesiones",thAgent:"Agente",thTask:"Tarea",thModel:"Modelo",
+  thFresh:"Entrada",thOut:"Salida",thCache:"Caché",thState:"Estado",thWhen:"Última actividad",
+  foot:"Se actualiza solo cada 3 segundos. Los datos se leen de los archivos de cada herramienta y no salen de tu compu.",
+  none:"Nadie está trabajando en este momento.",noSess:"Sin sesiones en este periodo.",notInstalled:"no instalado",
+  working_:"trabajando",idle:"en pausa",done:"terminó",agoS:"hace {n} s",agoM:"hace {n} min",agoH:"hace {n} h",agoD:"hace {n} d",
+  in:"entrada",out:"salida",cache:"caché",agentsActive:"{n} agente(s) activo(s)",loaded:"Ollama en memoria: {m}",error:"Sin conexión con el servidor"},
+ en:{spent:"Tokens spent",spentSub:"fresh input + output",working:"Working now",cached:"Cached tokens",cachedSub:"reused, nearly free",
+  sessions:"Sessions",byAgent:"By agent",nowH:"What they are working on",allH:"All sessions",thAgent:"Agent",thTask:"Task",thModel:"Model",
+  thFresh:"Input",thOut:"Output",thCache:"Cache",thState:"Status",thWhen:"Last activity",
+  foot:"Refreshes every 3 seconds. Data is read from each tool's own files and never leaves your computer.",
+  none:"Nobody is working right now.",noSess:"No sessions in this period.",notInstalled:"not installed",
+  working_:"working",idle:"paused",done:"finished",agoS:"{n}s ago",agoM:"{n} min ago",agoH:"{n} h ago",agoD:"{n} d ago",
+  in:"in",out:"out",cache:"cache",agentsActive:"{n} agent(s) active",loaded:"Ollama in memory: {m}",error:"No connection to the server"}
+};
+const COLORS={claude:"var(--claude)",codex:"var(--codex)",opencode:"var(--opencode)",ollama:"var(--ollama)",dsh:"var(--dsh)"};
+let lang=(localStorage.getItem("hubLang")||((navigator.language||"es").startsWith("en")?"en":"es"));
+const $=id=>document.getElementById(id);
+const t=(k,v)=>{let s=(I18N[lang][k]??k);if(v)for(const a in v)s=s.replace("{"+a+"}",v[a]);return s};
+const fmt=n=>n>=1e6?(n/1e6).toFixed(2)+"M":n>=1e4?(n/1e3).toFixed(1)+"k":String(n);
+const color=a=>COLORS[a]||"var(--otro)";
+function ago(ts,now){const d=Math.max(0,now-ts);
+  if(d<90)return t("agoS",{n:Math.round(d)});if(d<5400)return t("agoM",{n:Math.round(d/60)});
+  if(d<172800)return t("agoH",{n:Math.round(d/3600)});return t("agoD",{n:Math.round(d/86400)})}
+function el(tag,cls,text,style){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;if(style)e.style.cssText=style;return e}
+function applyLang(){document.documentElement.lang=lang;$("lang").textContent=lang==="es"?"EN":"ES";
+  document.querySelectorAll("[data-i]").forEach(n=>n.textContent=t(n.dataset.i))}
+$("lang").onclick=()=>{lang=lang==="es"?"en":"es";localStorage.setItem("hubLang",lang);applyLang();draw()};
+$("range").onchange=()=>load();
+
+let last=null;
+function draw(){
+  if(!last){return}
+  const d=last,S=d.sessions;
+  const tot=a=>a.fresh+a.output;
+  const total=d.agents.reduce((s,a)=>s+tot(a),0),cache=d.agents.reduce((s,a)=>s+a.cached,0);
+  const working=S.filter(s=>s.status==="working");
+  $("c-total").textContent=fmt(total);$("c-cache").textContent=fmt(cache);
+  $("c-work").textContent=working.length;$("c-sess").textContent=S.length;
+  $("c-work-s").textContent=t("agentsActive",{n:new Set(working.map(s=>s.agent)).size});
+  $("c-ollama").textContent=d.ollama_loaded&&d.ollama_loaded.length?t("loaded",{m:d.ollama_loaded.join(", ")}):"";
+
+  const box=$("agents");box.replaceChildren();
+  const max=Math.max(1,...d.agents.map(tot));
+  d.agents.forEach(a=>{
+    const row=el("div","agent");
+    const nm=el("div","name");nm.append(el("span","sw",null,"background:"+color(a.name)),el("span",null,a.name));
+    if(a.working){nm.append(el("span","tag st-working",t("working_")))}
+    const mid=el("div");
+    if(!a.installed&&!a.sessions){mid.append(el("span","na",t("notInstalled")))}
+    else{const bar=el("div","bar");bar.title=a.name;
+      const f=el("i",null,null,`width:${tot(a)?Math.max(1.5,tot(a)/max*100):0}%;background:${color(a.name)}`);bar.append(f);mid.append(bar)}
+    const nums=el("div","nums");
+    const b=el("b",null,fmt(tot(a)));nums.append(b,document.createTextNode(`  · ${t("in")} ${fmt(a.fresh)} · ${t("out")} ${fmt(a.output)} · ${t("cache")} ${fmt(a.cached)}`));
+    row.append(nm,mid,nums);box.append(row)});
+
+  const jobs=$("jobs");jobs.replaceChildren();
+  if(!working.length)jobs.append(el("div","empty",t("none")));
+  working.forEach(s=>{
+    const j=el("div","job");
+    j.append(el("span","tag",s.agent,"color:"+color(s.agent)));
+    const mid=el("div");mid.append(el("div","t",s.title),el("div","sub",[s.model,s.cwd].filter(Boolean).join(" · ")));
+    j.append(mid,el("div","nums",`${fmt(s.fresh+s.output)} tok`));jobs.append(j)});
+
+  const rows=$("rows");rows.replaceChildren();
+  if(!S.length){const tr=el("tr");const td=el("td","empty",t("noSess"));td.colSpan=8;tr.append(td);rows.append(tr)}
+  S.forEach(s=>{
+    const tr=el("tr");
+    const c0=el("td");c0.append(el("span","tag",s.agent,"color:"+color(s.agent)));
+    const c1=el("td");c1.append(el("div","t",s.title,"max-width:380px"),el("div","sub",s.cwd,"max-width:380px"));
+    const stl={working:"working_",idle:"idle",done:"done"}[s.status]||"done";
+    tr.append(c0,c1,el("td","sub",s.model),el("td","r",fmt(s.fresh)),el("td","r",fmt(s.output)),el("td","r",fmt(s.cached)),
+      el("td","st-"+s.status,t(stl)),el("td","sub",ago(s.updated,d.now)));rows.append(tr)});
+}
+async function load(){
+  try{const r=await fetch("/api/state?hours="+$("range").value);last=await r.json();$("live").className="dot live";draw()}
+  catch(e){$("live").className="dot";$("c-work-s").textContent=t("error")}
+}
+applyLang();load();setInterval(load,3000);
+</script>
+</body>
+</html>
