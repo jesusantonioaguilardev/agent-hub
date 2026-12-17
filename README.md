@@ -19,6 +19,32 @@ python hub.py doctor     # qué agentes tienes instalados / which agents you hav
 python hub.py serve      # abre el panel en http://127.0.0.1:8787
 ```
 
+## Para desarrollar juegos de Roblox / Build Roblox games with a team of agents
+
+Esta versión trae todo para que **Claude, Codex, OpenCode y Ollama** trabajen como equipo en un juego de Roblox (Luau + [Rojo](https://rojo.space)), cada uno con el mismo "cerebro experto" cargado.
+This repo ships everything so **Claude, Codex, OpenCode and Ollama** can work as one team on a Roblox game (Luau + Rojo), each loaded with the same expert brief.
+
+```bash
+python hub.py roblox new ./MiJuego --name MiJuego          # proyecto listo (Rojo, servicios seguros, docs, brief de agentes)
+python hub.py team ./MiJuego tasks.json --profile roblox   # varios agentes a la vez, cada uno en su copia
+python hub.py roblox check <copia>                         # revisor gratis: remotes sin validar, DataStore sin pcall, secretos...
+python hub.py apply <copia>                                # integra de una en una (avisa si hay conflicto)
+```
+
+| Qué | Dónde / Where |
+|---|---|
+| **Para otro Claude: léeme primero** / Start here for another Claude | [`CLAUDE.md`](CLAUDE.md) |
+| Flujo de equipo completo / full team workflow | [`docs/ROBLOX-FLUJO.md`](docs/ROBLOX-FLUJO.md) |
+| Conectar Roblox Studio por MCP / Studio MCP | [`docs/MCP-STUDIO.md`](docs/MCP-STUDIO.md) |
+| Cerebro experto de los agentes / expert brief | [`roblox/profile/AGENTS.md`](roblox/profile/AGENTS.md) |
+| Conocimiento (arquitectura, seguridad, datos, rendimiento, UI, estilo, reglas de Roblox, revisión, diseño) / knowledge pack | [`roblox/knowledge/`](roblox/knowledge) |
+| Plantilla del juego / game template | [`roblox/templates/game/`](roblox/templates/game) |
+| Formato de tareas y ejemplo / task brief + example | [`roblox/tasks/`](roblox/tasks) |
+
+Reparto sugerido / suggested split: **Claude** diseña, reparte y revisa · **Codex** sistemas y auditorías · **OpenCode** datos, UI y contenido · **Ollama** nombres, diálogos y textos.
+
+> **Honestidad / honesty:** el código de la plantilla y lo que escriben los agentes **no se ha ejecutado en Roblox Studio** salvo que lo pruebes tú (o Claude por MCP). El revisor es heurístico: encuentra errores comunes, no todos. / The template and agent output are **not run in Studio** unless you test them. The checker is heuristic.
+
 ## Qué muestra / What it shows
 
 | Agente / Agent | De dónde lee / Where it reads from | Tokens |
@@ -43,7 +69,7 @@ python hub.py run codex    ./mi-proyecto "Revisa los enlaces rotos"
 python hub.py run opencode ./mi-proyecto "Agrega una sección de preguntas frecuentes"
 python hub.py run ollama   "Dame 3 slogans para una cafetería"        # texto, sin editar archivos
 
-python hub.py apply ~/.agent-hub/work/mi-proyecto-153012              # copia los cambios al original (pregunta antes)
+python hub.py apply ~/.agent-hub/work/mi-proyecto-153012              # copia los cambios al original (pregunta antes; avisa si el original cambió)
 ```
 
 Puedes lanzar varios a la vez en terminales distintas y verlos juntos en el panel. / Run several at once in different terminals and watch them together.

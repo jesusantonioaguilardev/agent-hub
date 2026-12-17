@@ -1,0 +1,17 @@
+[
+  {
+    "name": "audit-security",
+    "agent": "codex",
+    "task": "TASK: audit the whole project for exploitable remotes and data-loss risks. Do NOT modify code. Write findings to REPORTE-SEGURIDAD.md, prioritized (blocker/major/minor), each with file:line, why it is exploitable, and the smallest fix. Use docs/roblox-knowledge/02 and 03 and 08."
+  },
+  {
+    "name": "pets-data",
+    "agent": "opencode",
+    "task": "TASK: create src/shared/Data/Pets.luau, a --!strict data module with 12 pets (id, name, rarity: Common|Rare|Epic|Legendary, coinMultiplier: number, price: number) following the style of src/shared/Data/Items.luau. Rarer pets have higher multipliers. You may create/edit ONLY that file. End with the report format from AGENTS.md."
+  },
+  {
+    "name": "pet-names",
+    "agent": "ollama",
+    "task": "Write 12 cute, original names for pets in a Roblox game for kids (4 common, 4 rare, 3 epic, 1 legendary), one per line as `rarity | name | one-line description`. No real brands or characters."
+  }
+]

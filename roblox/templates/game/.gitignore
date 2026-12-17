@@ -1,0 +1,8 @@
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxm
+sourcemap.json
+Packages/
+ServerPackages/
+.agent-hub/

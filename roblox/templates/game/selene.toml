@@ -1,0 +1,5 @@
+std = "roblox"
+
+[lints]
+# Allow the common `unused variable` pattern for signal handlers that ignore arguments.
+unused_variable = "warn"

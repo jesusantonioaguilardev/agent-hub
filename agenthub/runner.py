@@ -15,6 +15,10 @@ import urllib.request
 from .collectors import EVENTS_FILE, HUB_DIR
 
 WORK = os.path.join(HUB_DIR, "work")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROBLOX = os.path.join(ROOT, "roblox")
+PROFILE_NOTE = ("\n\nFirst read AGENTS.md (your expert brief) and the files in docs/roblox-knowledge/ "
+                "that match this task. Follow them.")
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".next", "dist", "build"}
 
 
@@ -33,13 +37,39 @@ def _snapshot(folder):
     return snap
 
 
-def _make_copy(origin):
+def _check_profile(profile):
+    if profile not in (None, "roblox"):
+        sys.exit(f"Perfil desconocido / Unknown profile: {profile} (disponible / available: roblox)")
+
+
+def _ship_checker(dest):
+    """Standalone copy of the Roblox checker so `python tools/check.py .` works inside any project."""
+    tools = os.path.join(dest, "tools")
+    os.makedirs(tools, exist_ok=True)
+    shutil.copy2(os.path.join(ROOT, "agenthub", "roblox_lint.py"), os.path.join(tools, "check.py"))
+
+
+def _inject_profile(work, profile):
+    """Give the agent its expert brief inside the COPY (never in your original folder)."""
+    if profile != "roblox":
+        return
+    agents = os.path.join(work, "AGENTS.md")
+    if not os.path.exists(agents):
+        shutil.copy2(os.path.join(ROBLOX, "profile", "AGENTS.md"), agents)
+    kn = os.path.join(work, "docs", "roblox-knowledge")
+    if not os.path.isdir(kn):
+        shutil.copytree(os.path.join(ROBLOX, "knowledge"), kn)
+    _ship_checker(work)
+
+
+def _make_copy(origin, profile=None):
     origin = os.path.abspath(origin)
     if not os.path.isdir(origin):
         sys.exit(f"No existe la carpeta / Folder not found: {origin}")
-    name = f"{os.path.basename(origin) or 'raiz'}-{time.strftime('%H%M%S')}"
+    name = f"{os.path.basename(origin) or 'raiz'}-{time.strftime('%H%M%S')}-{os.getpid() % 1000}"
     work = os.path.join(WORK, name)
     shutil.copytree(origin, work, ignore=shutil.ignore_patterns(*SKIP_DIRS))
+    _inject_profile(work, profile)
     with open(work + ".json", "w", encoding="utf-8") as f:
         json.dump({"origin": origin, "baseline": _snapshot(work)}, f)
     return work
@@ -88,8 +118,9 @@ def _stream(cmd, cwd, stdin_text=None, env=None):
 
 
 # -------------------------------------------------------------------- Codex
-def run_codex(folder, task, unsafe=False, model=None):
-    work = _make_copy(folder)
+def run_codex(folder, task, unsafe=False, model=None, profile=None):
+    _check_profile(profile)
+    work = _make_copy(folder, profile)
     cmd = ["codex", "exec", "--skip-git-repo-check"]
     if model:
         cmd += ["-m", model]
@@ -100,7 +131,8 @@ def run_codex(folder, task, unsafe=False, model=None):
     else:
         cmd += ["-s", "workspace-write", "-c", "approval_policy=never"]
     cmd += ["-"]  # task comes through stdin: no quoting problems
-    prompt = task + "\n\nWork only inside the current folder; do not touch anything outside it. Finish with a 3-line summary."
+    prompt = task + ("\n\nWork only inside the current folder; do not touch anything outside it. Finish with a 3-line summary."
+                     + (PROFILE_NOTE if profile else ""))
     code, tail = _stream(cmd, work, stdin_text=prompt)
     if code != 0 or any("blocked by policy" in l or "approval request failed" in l for l in tail):
         print("\n[!] Codex no pudo escribir. Si estás en Windows prueba con --unsafe (solo en la copia).\n"
@@ -128,7 +160,8 @@ def _opencode_env():
     return env, models
 
 
-def run_opencode(folder, task, model=None):
+def run_opencode(folder, task, model=None, profile=None):
+    _check_profile(profile)
     env, models = _opencode_env()
     model = model or os.environ.get("AGENT_HUB_OPENCODE_MODEL")
     if not model:
@@ -138,11 +171,12 @@ def run_opencode(folder, task, model=None):
             sys.exit("No encontré un modelo gratis; usa --model proveedor/modelo (opencode models)")
         model = pick[0]
     print(f"Modelo / Model: {model}")
-    work = _make_copy(folder)
+    work = _make_copy(folder, profile)
     os.makedirs(WORK, exist_ok=True)
     task_file = work + ".task.md"  # outside the copy; avoids shell-quoting problems
     with open(task_file, "w", encoding="utf-8") as f:
-        f.write(task + "\n\nWork only inside the current folder. Finish with a 3-line summary.\n")
+        f.write(task + "\n\nWork only inside the current folder. Finish with a 3-line summary."
+                + (PROFILE_NOTE if profile else "") + "\n")
     # -f takes a list, so it must come last or it swallows the message
     env["PWD"] = work  # some tools trust $PWD over the real working directory
     _stream(["opencode", "run", "Do the task described in the attached file.",
@@ -152,7 +186,8 @@ def run_opencode(folder, task, model=None):
 
 
 # ------------------------------------------------------------------- Ollama
-def run_ollama(task, file=None, model=None):
+def run_ollama(task, file=None, model=None, profile=None):
+    _check_profile(profile)
     model = model or os.environ.get("AGENT_HUB_OLLAMA_MODEL") or "gemma3:4b"
     prompt = task
     if file:
@@ -161,7 +196,11 @@ def run_ollama(task, file=None, model=None):
     rid = f"ollama-{int(time.time() * 1000)}"
     base = dict(agent="ollama", id=rid, title=task, cwd=os.getcwd(), model=model, started=time.time())
     _event(**base, updated=time.time(), status="working", fresh=0, output=0)
-    body = json.dumps({"model": model, "prompt": prompt, "stream": False}).encode()
+    payload = {"model": model, "prompt": prompt, "stream": False}
+    if profile == "roblox":
+        with open(os.path.join(ROBLOX, "profile", "ollama-system.md"), encoding="utf-8") as f:
+            payload["system"] = f.read()
+    body = json.dumps(payload).encode()
     req = urllib.request.Request("http://127.0.0.1:11434/api/generate", body, {"Content-Type": "application/json"})
     try:
         resp = json.loads(urllib.request.urlopen(req, timeout=600).read())
@@ -174,7 +213,7 @@ def run_ollama(task, file=None, model=None):
 
 
 # -------------------------------------------------------------------- apply
-def apply_changes(work, assume_yes=False):
+def apply_changes(work, assume_yes=False, force=False):
     work = os.path.abspath(work)
     with open(work + ".json", encoding="utf-8") as f:
         meta = json.load(f)
@@ -185,11 +224,28 @@ def apply_changes(work, assume_yes=False):
     if not todo and not gone:
         print("Nada que aplicar / Nothing to apply.")
         return
+    # Conflict: the ORIGINAL file changed since the copy was made (another agent or you edited it).
+    conflicts = []
+    for p in todo:
+        dst = os.path.join(origin, p)
+        if os.path.exists(dst):
+            try:
+                with open(dst, "rb") as fh:
+                    cur = hashlib.sha1(fh.read()).hexdigest()
+            except OSError:
+                cur = None
+            if cur != base.get(p) and cur != now[p]:  # origin changed meanwhile (equal to ours = already applied)
+                conflicts.append(p)
     print(f"Se copiarán a / Will be copied to: {origin}")
     for p in todo:
-        print(("  ~ " if p in base else "  + ") + p)
+        mark = "!" if p in conflicts else ("~" if p in base else "+")
+        print(f"  {mark} {p}" + ("   <- CONFLICTO: el original cambió / original changed" if p in conflicts else ""))
     for p in gone:
         print("  - (no se borra / not deleted) " + p)
+    if conflicts and not force:
+        print("\nNo se aplicó nada por los conflictos. Revisa a mano o repite con --force para sobrescribir.\n"
+              "Nothing applied because of conflicts. Merge by hand or re-run with --force to overwrite.")
+        return
     if not assume_yes and input("¿Aplicar? / Apply? [s/N] ").strip().lower() not in ("s", "si", "sí", "y", "yes"):
         print("Cancelado / Cancelled.")
         return
@@ -198,6 +254,33 @@ def apply_changes(work, assume_yes=False):
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(os.path.join(work, p), dst)
     print("Listo / Done.")
+
+
+# ------------------------------------------------------------ roblox: new game
+def roblox_new(dest, name=None):
+    dest = os.path.abspath(dest)
+    if os.path.exists(dest) and os.listdir(dest):
+        sys.exit(f"La carpeta ya existe y no está vacía / Folder exists and is not empty: {dest}")
+    name = name or os.path.basename(dest) or "MyGame"
+    safe = "".join(ch for ch in name if ch.isalnum() or ch in "-_ ") or "MyGame"
+    shutil.copytree(os.path.join(ROBLOX, "templates", "game"), dest, dirs_exist_ok=True)
+    shutil.copy2(os.path.join(ROBLOX, "profile", "AGENTS.md"), os.path.join(dest, "AGENTS.md"))
+    shutil.copytree(os.path.join(ROBLOX, "knowledge"), os.path.join(dest, "docs", "roblox-knowledge"), dirs_exist_ok=True)
+    shutil.copytree(os.path.join(ROBLOX, "tasks"), os.path.join(dest, "tasks"), dirs_exist_ok=True)
+    _ship_checker(dest)
+    for rel, old, new in (("default.project.json", '"MyGame"', json.dumps(safe)),
+                          (os.path.join("src", "shared", "Config.luau"), 'GAME_NAME = "MyGame"', f'GAME_NAME = {json.dumps(safe)}'),
+                          ("README.md", "# MyGame", f"# {safe}")):
+        p = os.path.join(dest, rel)
+        with open(p, encoding="utf-8") as f:
+            text = f.read()
+        with open(p, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text.replace(old, new, 1))
+    print(f"Juego creado / Game created: {dest}")
+    print("Siguiente / Next:")
+    print(f"  1. Llena docs/GDD.md (o pídele a Claude que lo haga)")
+    print(f"  2. python hub.py roblox check \"{dest}\"")
+    print(f"  3. Abre README.md para conectar Rojo y Studio / see README.md to connect Rojo and Studio")
 
 
 # ------------------------------------------------------------------- doctor
@@ -216,3 +299,9 @@ def doctor():
         except Exception:
             v = "?"
         print(f"  ✓ {name:9} {v}")
+    print("\nRoblox (opcional / optional):")
+    for name in ("rojo", "rokit", "stylua", "selene", "luau-lsp"):
+        print(f"  {'✓' if shutil.which(name) else '✗'} {name}")
+    local = os.environ.get("LOCALAPPDATA")
+    mcp = os.path.join(local, "Roblox", "mcp.bat") if local else "/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP"
+    print(f"  {'✓' if os.path.exists(mcp) else '✗'} Studio MCP ({mcp})")
